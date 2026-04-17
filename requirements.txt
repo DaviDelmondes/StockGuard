@@ -1,0 +1,10 @@
+pandas==2.1.4
+matplotlib>=3.7.0
+openpyxl>=3.1.0
+xlrd>=2.0.1
+plotly>=5.18.0
+reportlab>=4.0.0
+Pillow>=10.0.0
+pyinstaller>=6.0.0
+groq>=1.0.0
+tkinterweb>=3.23.0

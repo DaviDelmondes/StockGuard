@@ -1,0 +1,12 @@
+dados/
+etiquetas/
+relatorios/
+*.xlsx
+*.xls
+*.pdf
+*.png
+__pycache__/
+*.pyc
+dist/
+build/
+*.spec
