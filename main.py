@@ -3,10 +3,28 @@ from tkinter import ttk, filedialog, messagebox
 import threading
 import traceback
 import os
+import sys
 import webbrowser
 from datetime import datetime
 
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
+if getattr(sys, 'frozen', False):
+    os.chdir(os.path.dirname(sys.executable))
+    # No exe --windowed o stdout/stderr usam CP1252 e crasham com Unicode.
+    # Redireciona para devnull com UTF-8 para eliminar o problema de vez.
+    import io
+    sys.stdout = io.TextIOWrapper(open(os.devnull, "wb"), encoding="utf-8", errors="replace")
+    sys.stderr = io.TextIOWrapper(open(os.devnull, "wb"), encoding="utf-8", errors="replace")
+else:
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    # Em desenvolvimento, garante UTF-8 no terminal
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+for _pasta in ("dados", "relatorios", "etiquetas"):
+    os.makedirs(_pasta, exist_ok=True)
 
 import matplotlib
 matplotlib.use("TkAgg")
@@ -28,6 +46,13 @@ except ImportError:
         _WEB = "tkhtmlview"
     except ImportError:
         _WEB = None
+
+try:
+    import webview as _pywebview
+    _HAS_PYWEBVIEW = True
+except ImportError:
+    _pywebview = None
+    _HAS_PYWEBVIEW = False
 
 # ── PALETA PREMIUM DARK ──────────────────────────────────────────────────────
 BG_MAIN    = "#0F172A"
@@ -197,7 +222,7 @@ class SplashScreen(tk.Toplevel):
         self._lbl.place(relx=0.5, y=272, anchor="n")
 
         # Rodape
-        tk.Label(self, text="v1.0  |  2026  |  Davi Delmondes",
+        tk.Label(self, text="v1.0  |  2026  |  TI Loja 060 - Guaianases",
                  bg=BG_DARK, fg="#1E3A5F", font=("Arial", 8)).place(relx=0.5, y=H-20, anchor="n")
 
         self._fade_in()
@@ -250,10 +275,11 @@ class StockGuardApp(tk.Tk):
         self.minsize(940, 660)
         self.configure(bg=BG_MAIN)
         self._setup_theme()
-        self._colaboradores = []
-        self._selecionados  = []
-        self._pages     = {}
-        self._tab_btns  = {}
+        self._colaboradores  = []
+        self._selecionados   = []
+        self._pages          = {}
+        self._tab_btns       = {}
+        self._tab_indicators = {}
         self._build_ui()
         SplashScreen(self, self._on_ready)
 
@@ -293,29 +319,33 @@ class StockGuardApp(tk.Tk):
         tk.Frame(self, bg=C_BLUE, height=2).pack(fill="x")
 
         # Barra de abas
-        tbar = tk.Frame(self, bg=BG_DARK, height=48)
+        tbar = tk.Frame(self, bg=BG_DARK)
         tbar.pack(fill="x")
-        tbar.pack_propagate(False)
 
         defs = [
-            ("home",      "   Inicio   ",               C_ORANGE,  C_ORANGE_H),
-            ("ruptura",   "   Ruptura de Estoque   ",   C_BLUE,    C_BLUE_H),
-            ("despesas",  "   Analise de Despesas   ",  C_GREEN,   C_GREEN_H),
-            ("etiquetas", "   Etiquetas RH   ",         C_PURPLE,  C_PURPLE_H),
+            ("home",      "  Inicio  ",               C_ORANGE,  C_ORANGE_H),
+            ("ruptura",   "  Ruptura de Estoque  ",   C_BLUE,    C_BLUE_H),
+            ("despesas",  "  Analise de Despesas  ",  C_GREEN,   C_GREEN_H),
+            ("etiquetas", "  Etiquetas RH  ",         C_PURPLE,  C_PURPLE_H),
         ]
         for key, label, color, hover in defs:
+            wrap = tk.Frame(tbar, bg=BG_DARK)
+            wrap.pack(side="left")
             btn = tk.Button(
-                tbar, text=label, bg=BG_DARK, fg=TEXT_MUTED,
-                relief="flat", bd=0, cursor="hand2", font=FNT_TAB, padx=4, pady=12,
+                wrap, text=label, bg=BG_DARK, fg=TEXT_MUTED,
+                relief="flat", bd=0, cursor="hand2", font=FNT_TAB, padx=8, pady=10,
                 activebackground=color, activeforeground=TEXT_WHITE,
                 command=lambda k=key, c=color: self._switch(k, c),
             )
-            btn.pack(side="left")
+            btn.pack(fill="x")
+            ind = tk.Frame(wrap, bg=BG_DARK, height=3)
+            ind.pack(fill="x")
             btn._accent = color
-            self._tab_btns[key] = btn
+            self._tab_btns[key]       = btn
+            self._tab_indicators[key] = ind
 
         tk.Frame(tbar, bg=BG_DARK).pack(side="left", fill="x", expand=True)
-        tk.Frame(self, bg=BG_CARD, height=1).pack(fill="x")
+        tk.Frame(self, bg="#1E2D45", height=1).pack(fill="x")
 
         # Conteudo
         self._content = tk.Frame(self, bg=BG_MAIN)
@@ -332,13 +362,15 @@ class StockGuardApp(tk.Tk):
         for k, btn in self._tab_btns.items():
             c = btn._accent
             if k == key:
-                btn.config(bg=color, fg=TEXT_WHITE)
+                btn.config(bg=BG_DARK, fg=TEXT_WHITE)
                 btn.bind("<Enter>", lambda e: None)
-                btn.bind("<Leave>", lambda e, b=btn, ac=color: b.config(bg=ac))
+                btn.bind("<Leave>", lambda e, b=btn: b.config(bg=BG_DARK))
             else:
                 btn.config(bg=BG_DARK, fg=TEXT_MUTED)
-                btn.bind("<Enter>", lambda e, b=btn, ac=c: b.config(bg=ac, fg=TEXT_WHITE))
+                btn.bind("<Enter>", lambda e, b=btn, ac=c: b.config(bg=BG_HOVER, fg=TEXT_WHITE))
                 btn.bind("<Leave>", lambda e, b=btn: b.config(bg=BG_DARK, fg=TEXT_MUTED))
+        for k, ind in self._tab_indicators.items():
+            ind.config(bg=self._tab_btns[k]._accent if k == key else BG_DARK)
         for k, page in self._pages.items():
             page.pack_forget()
         self._pages[key].pack(fill="both", expand=True)
@@ -350,42 +382,49 @@ class StockGuardApp(tk.Tk):
         page = tk.Frame(self._content, bg=BG_MAIN)
 
         # ── Hero ────────────────────────────────────────────────────────────
-        hero = tk.Frame(page, bg=BG_DARK, pady=28)
+        hero = tk.Frame(page, bg=BG_DARK)
         hero.pack(fill="x")
+        tk.Frame(hero, bg=C_BLUE, height=1).pack(fill="x")
 
-        lf = tk.Frame(hero, bg=BG_DARK)
+        hero_inner = tk.Frame(hero, bg=BG_DARK, pady=22)
+        hero_inner.pack()
+
+        lf = tk.Frame(hero_inner, bg=BG_DARK)
         lf.pack()
         tk.Label(lf, text="STOCK", bg=BG_DARK, fg=TEXT_WHITE,
-                 font=("Arial", 50, "bold")).pack(side="left")
+                 font=("Arial", 44, "bold")).pack(side="left")
         tk.Label(lf, text="GUARD", bg=BG_DARK, fg=C_BLUE,
-                 font=("Arial", 50, "bold")).pack(side="left")
+                 font=("Arial", 44, "bold")).pack(side="left")
 
-        tk.Label(hero, text="Sistema Inteligente de Gestao",
-                 bg=BG_DARK, fg=TEXT_DIM, font=("Arial", 12)).pack(pady=(6, 0))
+        tag_row = tk.Frame(hero_inner, bg=BG_DARK)
+        tag_row.pack(pady=(8, 0))
+        for txt, cor in [("Ruptura de Estoque", C_BLUE), ("  |  ", TEXT_MUTED),
+                         ("Analise de Despesas", C_GREEN), ("  |  ", TEXT_MUTED),
+                         ("Etiquetas RH", C_PURPLE)]:
+            tk.Label(tag_row, text=txt, bg=BG_DARK, fg=cor, font=("Arial", 9)).pack(side="left")
 
-        # Acento colorido
-        tk.Frame(page, bg=C_BLUE, height=3).pack(fill="x")
+        tk.Frame(hero, bg="#1E2D45", height=1).pack(fill="x")
 
         # ── Cards ────────────────────────────────────────────────────────────
         mid = tk.Frame(page, bg=BG_MAIN)
-        mid.pack(fill="both", expand=True, pady=24)
+        mid.pack(fill="both", expand=True, pady=30)
 
         cards_row = tk.Frame(mid, bg=BG_MAIN)
         cards_row.pack(expand=True)
 
         cards_data = [
             ("EST", "Ruptura de Estoque",
-             "Classifica os produtos em\nVERMELHO, AMARELO e VERDE.\nIA filtra uso interno.",
-             C_BLUE, C_BLUE_H, "ruptura"),
+             "Classifica produtos em VERMELHO,\nAMARELO e VERDE.\nIA filtra uso interno automaticamente.",
+             C_BLUE, C_BLUE_H, "ruptura", "11.114 produtos"),
             ("R$", "Analise de Despesas",
-             "Dashboard com graficos,\nanomalias automaticas e\ntraducao de lancamentos via IA.",
-             C_GREEN, C_GREEN_H, "despesas"),
+             "Dashboard com graficos, deteccao\nde anomalias e traducao de\nlancamentos via IA (Groq).",
+             C_GREEN, C_GREEN_H, "despesas", "46.959 lancamentos"),
             ("RH", "Etiquetas RH",
-             "Gera etiquetas PDF 4,5x1cm\ncom matricula e nome\nformatado para impressao.",
-             C_PURPLE, C_PURPLE_H, "etiquetas"),
+             "Busca colaboradores e gera\netiquetas PDF 4,5x1,1cm\nprontas para impressao.",
+             C_PURPLE, C_PURPLE_H, "etiquetas", "282 colaboradores"),
         ]
-        for icon, title, desc, color, hover, key in cards_data:
-            self._card(cards_row, icon, title, desc, color, hover,
+        for icon, title, desc, color, hover, key, meta in cards_data:
+            self._card(cards_row, icon, title, desc, color, hover, meta,
                        lambda k=key, c=color: self._switch(k, c))
 
         # ── Rodape do desenvolvedor ──────────────────────────────────────────
@@ -396,7 +435,7 @@ class StockGuardApp(tk.Tk):
         fi = tk.Frame(footer, bg=BG_DARK, pady=12)
         fi.pack()
 
-        tk.Label(fi, text="Desenvolvido por Davi Delmondes  |  Loja 60 - Guaianases",
+        tk.Label(fi, text="Desenvolvido por Davi Delmondes  |  TI Loja 060 - Guaianases",
                  bg=BG_DARK, fg=TEXT_DIM, font=("Arial", 9, "bold")).pack()
 
         li_btn = tk.Button(
@@ -409,33 +448,53 @@ class StockGuardApp(tk.Tk):
         )
         li_btn.pack(pady=(3, 0))
 
-        tk.Label(fi, text="StockGuard v1.0  -  100% Offline  -  Python + Groq AI",
+        tk.Label(fi, text="StockGuard v1.0  -  2026",
                  bg=BG_DARK, fg=TEXT_MUTED, font=("Arial", 8)).pack(pady=(6, 0))
 
         return page
 
-    def _card(self, parent, icon, title, desc, color, hover_color, cmd):
-        # Sombra simulada com frame mais escuro por baixo
-        shadow = tk.Frame(parent, bg="#080F1E", padx=3, pady=3)
-        shadow.pack(side="left", padx=16, pady=8)
+    def _card(self, parent, icon, title, desc, color, hover_color, meta, cmd):
+        shadow = tk.Frame(parent, bg="#050D1A", padx=2, pady=2)
+        shadow.pack(side="left", padx=18, pady=4)
 
-        outer = tk.Frame(shadow, bg=BG_CARD)
+        outer = tk.Frame(shadow, bg=BG_CARD, width=248)
         outer.pack()
+        outer.pack_propagate(False)
 
-        tk.Frame(outer, bg=color, height=5).pack(fill="x")
+        # Topo colorido
+        tk.Frame(outer, bg=color, height=4).pack(fill="x")
 
-        inner = tk.Frame(outer, bg=BG_CARD, padx=30, pady=22)
-        inner.pack()
+        content = tk.Frame(outer, bg=BG_CARD, padx=26, pady=20)
+        content.pack(fill="both")
 
-        tk.Label(inner, text=icon, bg=BG_CARD, fg=color,
-                 font=("Arial", 40, "bold")).pack()
-        tk.Label(inner, text=title, bg=BG_CARD, fg=TEXT_WHITE,
-                 font=("Arial", 14, "bold")).pack(pady=(12, 6))
-        tk.Label(inner, text=desc, bg=BG_CARD, fg=TEXT_DIM,
-                 font=("Arial", 9), justify="center").pack()
-        tk.Frame(inner, bg=BG_CARD, height=16).pack()
-        HoverButton(inner, color, hover_color, text="Acessar >>",
-                    command=cmd, padx=30, pady=10).pack()
+        # Icone com fundo colorido
+        ico_bg = tk.Frame(content, bg=color, width=60, height=60)
+        ico_bg.pack()
+        ico_bg.pack_propagate(False)
+        tk.Label(ico_bg, text=icon, bg=color, fg="white",
+                 font=("Arial", 26, "bold")).place(relx=0.5, rely=0.5, anchor="center")
+
+        # Titulo
+        tk.Label(content, text=title, bg=BG_CARD, fg=TEXT_WHITE,
+                 font=("Arial", 13, "bold")).pack(pady=(14, 0))
+
+        # Meta badge
+        badge_fr = tk.Frame(content, bg=BG_DARK, padx=10, pady=3)
+        badge_fr.pack(pady=(6, 0))
+        tk.Label(badge_fr, text=meta, bg=BG_DARK, fg=color,
+                 font=("Arial", 8, "bold")).pack()
+
+        # Separador
+        tk.Frame(content, bg="#1E2D45", height=1).pack(fill="x", pady=12)
+
+        # Descricao
+        tk.Label(content, text=desc, bg=BG_CARD, fg=TEXT_DIM,
+                 font=("Arial", 9), justify="center", wraplength=210).pack()
+
+        # Botao
+        HoverButton(content, color, hover_color, text="Abrir modulo  \u25ba",
+                    command=cmd, padx=0, pady=10,
+                    font=("Arial", 10, "bold")).pack(fill="x", pady=(16, 0))
 
     # =========================================================================
     # RUPTURA
@@ -443,10 +502,17 @@ class StockGuardApp(tk.Tk):
     def _build_ruptura(self):
         page = tk.Frame(self._content, bg=BG_MAIN)
 
-        bar = tk.Frame(page, bg=BG_DARK, pady=10)
+        bar = tk.Frame(page, bg=BG_DARK)
         bar.pack(fill="x")
-        tk.Label(bar, text="Ruptura de Estoque", bg=BG_DARK, fg=TEXT_WHITE,
-                 font=FNT_TITLE, padx=18).pack(side="left")
+        tk.Frame(bar, bg=C_BLUE, width=5).pack(side="left", fill="y")
+        bar_inner = tk.Frame(bar, bg=BG_DARK, padx=16, pady=12)
+        bar_inner.pack(side="left")
+        tk.Label(bar_inner, text="Ruptura de Estoque", bg=BG_DARK, fg=TEXT_WHITE,
+                 font=("Arial", 14, "bold")).pack(anchor="w")
+        tk.Label(bar_inner, text="Classifica produtos em risco com base em estoque, ranking e dias sem venda",
+                 bg=BG_DARK, fg=TEXT_MUTED, font=("Arial", 8)).pack(anchor="w")
+        tk.Frame(bar, bg=BG_DARK).pack(side="left", fill="x", expand=True)
+        tk.Frame(page, bg=C_BLUE, height=1).pack(fill="x")
 
         cfg = tk.Frame(page, bg=BG_CARD, pady=10)
         cfg.pack(fill="x", padx=12, pady=(10, 4))
@@ -507,81 +573,45 @@ class StockGuardApp(tk.Tk):
         )
         self._abrir_html_ruptura(caminho_html)
 
-        fig = Figure(figsize=(11, 5))
-        fig.patch.set_facecolor(BG_CARD)
+        try:
+            fig = Figure(figsize=(11, 5))
+            fig.patch.set_facecolor(BG_CARD)
 
-        ax1 = fig.add_subplot(1, 3, 1)
-        ax1.set_facecolor(BG_DARK)
-        vals = [dados["vermelho"], dados["amarelo"], dados["verde"]]
-        ax1.pie(vals, labels=["VERMELHO", "AMARELO", "VERDE"],
-                colors=[VERMELHO, AMARELO, VERDE], autopct="%1.0f%%", startangle=90,
-                textprops={"fontsize": 8, "color": TEXT_WHITE})
-        ax1.set_title("Distribuicao de Risco", fontweight="bold", color=TEXT_WHITE, pad=8)
+            ax1 = fig.add_subplot(1, 3, 1)
+            ax1.set_facecolor(BG_DARK)
+            vals = [dados["vermelho"], dados["amarelo"], dados["verde"]]
+            ax1.pie(vals, labels=["VERMELHO", "AMARELO", "VERDE"],
+                    colors=[VERMELHO, AMARELO, VERDE], autopct="%1.0f%%", startangle=90,
+                    textprops={"fontsize": 8, "color": TEXT_WHITE})
+            ax1.set_title("Distribuicao de Risco", fontweight="bold", color=TEXT_WHITE, pad=8)
 
-        ax2 = fig.add_subplot(1, 3, 2)
-        ax2.set_facecolor(BG_DARK)
-        tv = dados["top_vermelho"]
-        if not tv.empty:
-            nomes = tv.get("Nome", tv.get("Codigo", tv.index)).astype(str).str[:20]
-            ax2.barh(nomes[::-1], tv["Estoque"].values[::-1], color=VERMELHO, alpha=0.85)
-            ax2.set_xlabel("Estoque", color=TEXT_DIM)
-            ax2.set_title("Top 20 - Ruptura Iminente", fontweight="bold", color=TEXT_WHITE, pad=8)
-            ax2.tick_params(labelsize=7, colors=TEXT_DIM)
+            ax2 = fig.add_subplot(1, 3, 2)
+            ax2.set_facecolor(BG_DARK)
+            tv = dados["top_vermelho"]
+            if not tv.empty:
+                col_nome = next((c for c in ["Nome", "Codigo", "Código"] if c in tv.columns), None)
+                nomes = tv[col_nome].astype(str).str[:20] if col_nome else tv.index.astype(str)
+                ax2.barh(nomes.values[::-1], tv["Estoque"].values[::-1], color=VERMELHO, alpha=0.85)
+                ax2.set_xlabel("Estoque", color=TEXT_DIM)
+                ax2.set_title("Top 20 - Ruptura Iminente", fontweight="bold", color=TEXT_WHITE, pad=8)
+                ax2.tick_params(labelsize=7, colors=TEXT_DIM)
 
-        ax3 = fig.add_subplot(1, 3, 3)
-        ax3.set_facecolor(BG_DARK)
-        sr = dados["setor_ruptura"]
-        if not sr.empty:
-            ax3.barh(sr.index.astype(str)[::-1], sr.values[::-1], color=VERMELHO, alpha=0.85)
-            ax3.set_xlabel("Produtos", color=TEXT_DIM)
-            ax3.set_title("Ruptura por Setor", fontweight="bold", color=TEXT_WHITE, pad=8)
-            ax3.tick_params(labelsize=7, colors=TEXT_DIM)
+            ax3 = fig.add_subplot(1, 3, 3)
+            ax3.set_facecolor(BG_DARK)
+            sr = dados["setor_ruptura"]
+            if not sr.empty:
+                ax3.barh(sr.index.astype(str)[::-1], sr.values[::-1], color=VERMELHO, alpha=0.85)
+                ax3.set_xlabel("Produtos", color=TEXT_DIM)
+                ax3.set_title("Ruptura por Setor", fontweight="bold", color=TEXT_WHITE, pad=8)
+                ax3.tick_params(labelsize=7, colors=TEXT_DIM)
 
-        fig.tight_layout(pad=2.2)
-        _embed_fig(fig, self._area_ruptura)
+            fig.tight_layout(pad=2.2)
+            _embed_fig(fig, self._area_ruptura)
+        except Exception as e:
+            self._status_r.set(self._status_r.get() + f"  |  Grafico: {e}")
 
     def _abrir_html_ruptura(self, caminho_html):
-        win = tk.Toplevel(self)
-        win.title("StockGuard - Dashboard Ruptura de Estoque")
-        win.geometry("1280x840")
-        win.configure(bg=BG_DARK)
-
-        hdr = tk.Frame(win, bg=BG_DARK, height=48)
-        hdr.pack(fill="x")
-        hdr.pack_propagate(False)
-        tk.Label(hdr, text="  Dashboard - Ruptura de Estoque",
-                 bg=BG_DARK, fg=TEXT_WHITE, font=FNT_HEAD).pack(side="left", pady=10)
-        HoverButton(hdr, C_BLUE, C_BLUE_H, text="Abrir no Navegador",
-                    command=lambda: webbrowser.open(os.path.abspath(caminho_html)),
-                    padx=14, pady=6).pack(side="right", padx=8, pady=6)
-        HoverButton(hdr, VERDE, C_GREEN_H, text="Imprimir",
-                    command=lambda: self._imprimir_html(caminho_html),
-                    padx=14, pady=6).pack(side="right", padx=0, pady=6)
-        tk.Frame(win, bg=VERMELHO, height=2).pack(fill="x")
-
-        if _WEB == "tkinterweb":
-            hf = HtmlFrame(win, horizontal_scrollbar="auto", vertical_scrollbar="auto")
-            hf.pack(fill="both", expand=True)
-            hf.load_file(os.path.abspath(caminho_html))
-        elif _WEB == "tkhtmlview":
-            with open(caminho_html, "r", encoding="utf-8") as f:
-                html_str = f.read()
-            lbl = HTMLLabel(win, html=html_str, background=BG_DARK)
-            lbl.pack(fill="both", expand=True)
-            lbl.fit_height()
-        else:
-            body = tk.Frame(win, bg=BG_DARK)
-            body.pack(fill="both", expand=True)
-            tk.Frame(body, bg=BG_DARK).pack(expand=True)
-            tk.Label(body, text="Instale tkinterweb para visualizacao interna:",
-                     bg=BG_DARK, fg=TEXT_DIM, font=FNT_BODY).pack()
-            tk.Label(body, text="pip install tkinterweb",
-                     bg=BG_DARK, fg=C_BLUE, font=("Courier", 13, "bold")).pack(pady=8)
-            HoverButton(body, VERMELHO, C_RED_H, text="Abrir Dashboard no Navegador",
-                        command=lambda: webbrowser.open(os.path.abspath(caminho_html)),
-                        padx=24, pady=12).pack(pady=16)
-            tk.Frame(body, bg=BG_DARK).pack(expand=True)
-            webbrowser.open(os.path.abspath(caminho_html))
+        self._open_dashboard(caminho_html, "StockGuard \u2014 Ruptura de Estoque", C_BLUE)
 
     # =========================================================================
     # DESPESAS
@@ -589,10 +619,17 @@ class StockGuardApp(tk.Tk):
     def _build_despesas(self):
         page = tk.Frame(self._content, bg=BG_MAIN)
 
-        bar = tk.Frame(page, bg=BG_DARK, pady=10)
+        bar = tk.Frame(page, bg=BG_DARK)
         bar.pack(fill="x")
-        tk.Label(bar, text="Analise de Despesas", bg=BG_DARK, fg=TEXT_WHITE,
-                 font=FNT_TITLE, padx=18).pack(side="left")
+        tk.Frame(bar, bg=C_GREEN, width=5).pack(side="left", fill="y")
+        bar_inner = tk.Frame(bar, bg=BG_DARK, padx=16, pady=12)
+        bar_inner.pack(side="left")
+        tk.Label(bar_inner, text="Analise de Despesas", bg=BG_DARK, fg=TEXT_WHITE,
+                 font=("Arial", 14, "bold")).pack(anchor="w")
+        tk.Label(bar_inner, text="Dashboard mensal com deteccao de anomalias e traducao de lancamentos via IA",
+                 bg=BG_DARK, fg=TEXT_MUTED, font=("Arial", 8)).pack(anchor="w")
+        tk.Frame(bar, bg=BG_DARK).pack(side="left", fill="x", expand=True)
+        tk.Frame(page, bg=C_GREEN, height=1).pack(fill="x")
 
         cfg = tk.Frame(page, bg=BG_CARD, pady=10)
         cfg.pack(fill="x", padx=12, pady=(10, 4))
@@ -634,9 +671,21 @@ class StockGuardApp(tk.Tk):
                 html  = funcao2_despesas.gerar_html_dashboard(dados, saida)
                 self.after(0, lambda c=html, d=dados: self._mostrar_despesas(c, d))
             except Exception as e:
+                import traceback
+                tb = traceback.format_exc()
+                try:
+                    log_path = os.path.join(
+                        os.path.dirname(sys.executable) if getattr(sys, 'frozen', False)
+                        else os.path.dirname(os.path.abspath(__file__)),
+                        "erro_despesas.log"
+                    )
+                    with open(log_path, "w", encoding="utf-8") as f:
+                        f.write(tb)
+                except Exception:
+                    pass
                 msg = str(e)
                 self.after(0, lambda m=msg: (
-                    self._status_d.set(f"Erro: {m}"),
+                    self._status_d.set(f"Erro: {m}  |  Detalhes em erro_despesas.log"),
                     self._btn_despesas.enable(),
                 ))
         threading.Thread(target=_run, daemon=True).start()
@@ -682,48 +731,7 @@ class StockGuardApp(tk.Tk):
         _embed_fig(fig, self._area_despesas)
 
     def _abrir_dashboard_inapp(self, caminho_html):
-        win = tk.Toplevel(self)
-        win.title("StockGuard - Dashboard de Despesas")
-        win.geometry("1280x840")
-        win.configure(bg=BG_DARK)
-
-        hdr = tk.Frame(win, bg=BG_DARK, height=48)
-        hdr.pack(fill="x")
-        hdr.pack_propagate(False)
-        tk.Label(hdr, text="  Dashboard Completo de Despesas",
-                 bg=BG_DARK, fg=TEXT_WHITE, font=FNT_HEAD).pack(side="left", pady=10)
-        HoverButton(hdr, C_BLUE, C_BLUE_H, text="Abrir no Navegador",
-                    command=lambda: webbrowser.open(os.path.abspath(caminho_html)),
-                    padx=14, pady=6).pack(side="right", padx=8, pady=6)
-        HoverButton(hdr, VERDE, C_GREEN_H, text="Imprimir",
-                    command=lambda: self._imprimir_html(caminho_html),
-                    padx=14, pady=6).pack(side="right", padx=0, pady=6)
-        tk.Frame(win, bg=C_GREEN, height=2).pack(fill="x")
-
-        if _WEB == "tkinterweb":
-            hf = HtmlFrame(win, horizontal_scrollbar="auto", vertical_scrollbar="auto")
-            hf.pack(fill="both", expand=True)
-            hf.load_file(os.path.abspath(caminho_html))
-        elif _WEB == "tkhtmlview":
-            with open(caminho_html, "r", encoding="utf-8") as f:
-                html_str = f.read()
-            lbl = HTMLLabel(win, html=html_str, background=BG_DARK)
-            lbl.pack(fill="both", expand=True)
-            lbl.fit_height()
-        else:
-            body = tk.Frame(win, bg=BG_DARK)
-            body.pack(fill="both", expand=True)
-            tk.Frame(body, bg=BG_DARK).pack(expand=True)
-            tk.Label(body, text="Para visualizacao dentro do app, instale:",
-                     bg=BG_DARK, fg=TEXT_DIM, font=FNT_BODY).pack()
-            tk.Label(body, text="pip install tkinterweb",
-                     bg=BG_DARK, fg=C_BLUE, font=("Courier", 13, "bold")).pack(pady=8)
-            HoverButton(body, C_GREEN, C_GREEN_H,
-                        text="Abrir Dashboard no Navegador",
-                        command=lambda: webbrowser.open(os.path.abspath(caminho_html)),
-                        padx=24, pady=12).pack(pady=16)
-            tk.Frame(body, bg=BG_DARK).pack(expand=True)
-            webbrowser.open(os.path.abspath(caminho_html))
+        self._open_dashboard(caminho_html, "StockGuard \u2014 Analise de Despesas", C_GREEN)
 
     # =========================================================================
     # ETIQUETAS
@@ -731,10 +739,17 @@ class StockGuardApp(tk.Tk):
     def _build_etiquetas(self):
         page = tk.Frame(self._content, bg=BG_MAIN)
 
-        bar = tk.Frame(page, bg=BG_DARK, pady=10)
+        bar = tk.Frame(page, bg=BG_DARK)
         bar.pack(fill="x")
-        tk.Label(bar, text="Etiquetas RH", bg=BG_DARK, fg=TEXT_WHITE,
-                 font=FNT_TITLE, padx=18).pack(side="left")
+        tk.Frame(bar, bg=C_PURPLE, width=5).pack(side="left", fill="y")
+        bar_inner = tk.Frame(bar, bg=BG_DARK, padx=16, pady=12)
+        bar_inner.pack(side="left")
+        tk.Label(bar_inner, text="Etiquetas RH", bg=BG_DARK, fg=TEXT_WHITE,
+                 font=("Arial", 14, "bold")).pack(anchor="w")
+        tk.Label(bar_inner, text="Busque colaboradores e gere etiquetas PDF 4,5x1,1cm para impressao",
+                 bg=BG_DARK, fg=TEXT_MUTED, font=("Arial", 8)).pack(anchor="w")
+        tk.Frame(bar, bg=BG_DARK).pack(side="left", fill="x", expand=True)
+        tk.Frame(page, bg=C_PURPLE, height=1).pack(fill="x")
 
         cfg = tk.Frame(page, bg=BG_CARD, pady=10)
         cfg.pack(fill="x", padx=12, pady=(10, 4))
@@ -883,12 +898,12 @@ class StockGuardApp(tk.Tk):
         ax.set_xlim(0, 4.5)
         ax.set_ylim(0, 1.1)
         ax.add_patch(mpatches.Rectangle((0.05, 0.05), 4.4, 1.0,
-                                        fill=False, edgecolor="black", linewidth=0.8))
+                                        fill=False, edgecolor="#1A1A1A", linewidth=1.8))
         ax.text(2.25, 0.78, colab["matricula"],
-                ha="center", va="center", fontsize=9, color="black")
-        ax.plot([0.15, 4.35], [0.57, 0.57], color="black", linewidth=0.6)
-        ax.text(2.25, 0.28, nome_e,
-                ha="center", va="center", fontsize=9, fontweight="bold", color="black")
+                ha="center", va="center", fontsize=11, color="#1A1A1A")
+        ax.plot([0.15, 4.35], [0.57, 0.57], color="#1A1A1A", linewidth=1.6)
+        ax.text(2.25, 0.26, nome_e,
+                ha="center", va="center", fontsize=11, fontweight="bold", color="#1A1A1A")
         ax.axis("off")
         _embed_fig(fig, self._preview_frame)
 
@@ -1037,6 +1052,26 @@ class StockGuardApp(tk.Tk):
         except Exception:
             webbrowser.open(abs_path)
 
+    # ── abrir dashboard — pywebview (Edge real) ou navegador ─────────────────
+    def _open_dashboard(self, caminho_html, titulo, accent_color):
+        abs_path = os.path.abspath(caminho_html)
+        if _HAS_PYWEBVIEW and not getattr(sys, 'frozen', False):
+            import subprocess
+            script = (
+                "import webview;"
+                f"webview.create_window('{titulo}',r'{abs_path}',width=1300,height=860);"
+                "webview.start()"
+            )
+            try:
+                subprocess.Popen([sys.executable, "-c", script])
+                return
+            except Exception:
+                pass
+        try:
+            os.startfile(abs_path)
+        except Exception:
+            webbrowser.open(abs_path)
+
     # =========================================================================
     # Utilitarios
     # =========================================================================
@@ -1057,17 +1092,27 @@ class StockGuardApp(tk.Tk):
 
 
 # ============================================================================
+def _salvar_crash(err: str):
+    try:
+        log = os.path.join(os.path.dirname(sys.executable) if getattr(sys, 'frozen', False)
+                           else os.path.dirname(os.path.abspath(__file__)), "stockguard_crash.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write(err)
+    except Exception:
+        pass
+
+
 if __name__ == "__main__":
     try:
         app = StockGuardApp()
         app.mainloop()
     except Exception:
         err = traceback.format_exc()
+        _salvar_crash(err)
         try:
             root = tk.Tk()
             root.withdraw()
-            messagebox.showerror("StockGuard - Erro ao iniciar", err)
+            messagebox.showerror("StockGuard - Erro", err[:1200])
             root.destroy()
         except Exception:
             pass
-        raise

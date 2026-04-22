@@ -40,13 +40,44 @@ FATOR_ANOMALIA = 1.5
 PASTA_PADRAO = os.path.join("dados", "funcao2")
 
 
+def _salvar_log_erro(contexto: str, tb: str):
+    import sys
+    try:
+        base = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) \
+               else os.path.dirname(os.path.abspath(__file__))
+        path = os.path.join(base, "erro_despesas.log")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(f"=== {contexto} ===\n{tb}\n")
+    except Exception:
+        pass
+
+
 def carregar_planilha(caminho: str) -> pd.DataFrame:
-    df = pd.read_excel(caminho, dtype=str, header=0)
-    df.columns = df.columns.str.strip()
-    unnamed = sum(1 for c in df.columns if "Unnamed" in str(c) or "Visão" in str(c) or "Visao" in str(c))
-    if unnamed > len(df.columns) / 2:
-        df = pd.read_excel(caminho, dtype=str, header=2)
+    import traceback
+    try:
+        df = pd.read_excel(caminho, dtype=str, header=0)
         df.columns = df.columns.str.strip()
+        unnamed = sum(1 for c in df.columns if "Unnamed" in str(c) or "Visão" in str(c) or "Visao" in str(c))
+        if unnamed > len(df.columns) / 2:
+            df = pd.read_excel(caminho, dtype=str, header=2)
+            df.columns = df.columns.str.strip()
+        return _norm_unicode(df)
+    except Exception:
+        _salvar_log_erro("carregar_planilha", traceback.format_exc())
+        raise
+
+
+def _norm_unicode(df):
+    """Remove/substitui caracteres fora do CP1252 para evitar erros de encoding."""
+    _SUB = [("→", "->"), ("←", "<-"), ("\u2192", "->"), ("\u2190", "<-"),
+            ("\u2013", "-"), ("\u2014", "-"), ("\u2022", "*"), ("\u00b7", ".")]
+    cols = df.columns.tolist()
+    for orig, sub in _SUB:
+        cols = [c.replace(orig, sub) for c in cols]
+    df.columns = cols
+    for col in df.select_dtypes(include="object").columns:
+        for orig, sub in _SUB:
+            df[col] = df[col].str.replace(orig, sub, regex=False)
     return df
 
 
@@ -137,7 +168,7 @@ def _carregar_cache() -> dict:
 def _salvar_cache(cache: dict):
     os.makedirs(os.path.dirname(CACHE_PATH), exist_ok=True)
     with open(CACHE_PATH, "w", encoding="utf-8") as f:
-        json.dump(cache, f, ensure_ascii=False, indent=2)
+        json.dump(cache, f, ensure_ascii=True, indent=2)
 
 
 def _traduzir_lote_groq(textos: list) -> dict:
@@ -163,7 +194,11 @@ def _traduzir_lote_groq(textos: list) -> dict:
         inicio = conteudo.find("{")
         fim = conteudo.rfind("}") + 1
         resultado = json.loads(conteudo[inicio:fim])
-        return {textos[int(k) - 1]: v for k, v in resultado.items()
+        _S = [("→","->"),("←","<-"),("\u2192","->"),("\u2190","<-"),("\u2013","-"),("\u2014","-")]
+        def _limpa(s):
+            for a, b in _S: s = s.replace(a, b)
+            return s
+        return {textos[int(k) - 1]: _limpa(str(v)) for k, v in resultado.items()
                 if k.isdigit() and int(k) - 1 < len(textos)}
     except Exception:
         return {t: t for t in textos}
@@ -182,9 +217,9 @@ def traduzir_com_groq(df: pd.DataFrame) -> dict:
         return cache
 
     lotes = [novos[i:i + LOTE] for i in range(0, len(novos), LOTE)]
-    print(f"Groq: {len(novos)} contas novas → {len(lotes)} lote(s).")
+    print(f"Groq: {len(novos)} contas novas -> {len(lotes)} lote(s).")
     for i, lote in enumerate(lotes, 1):
-        print(f"  Lote {i}/{len(lotes)}...")
+        print(f"  Lote {i}/{len(lotes)}...", flush=True)
         cache.update(_traduzir_lote_groq(lote))
         _salvar_cache(cache)
 
@@ -192,6 +227,15 @@ def traduzir_com_groq(df: pd.DataFrame) -> dict:
 
 
 def processar(caminho: str = None) -> dict:
+    import traceback
+    try:
+        return _processar_interno(caminho)
+    except Exception:
+        _salvar_log_erro("processar", traceback.format_exc())
+        raise
+
+
+def _processar_interno(caminho: str = None) -> dict:
     if caminho is None:
         import glob
         arquivos = glob.glob(os.path.join(PASTA_PADRAO, "*.xlsx"))
@@ -207,6 +251,8 @@ def processar(caminho: str = None) -> dict:
     cache = traduzir_com_groq(df)
     if cache:
         df["_conta"] = df["_conta"].map(cache).fillna(df["_conta"])
+    # Normaliza unicode mesmo em valores vindos do cache/Groq
+    df = _norm_unicode(df)
 
     resumo_mensal = df.groupby("_mes")["_valor"].sum().reset_index()
     resumo_mensal.columns = ["Mes", "Total"]
@@ -247,6 +293,15 @@ def _fmt(v) -> str:
 
 
 def gerar_html_dashboard(dados: dict, caminho_saida: str) -> str:
+    import traceback
+    try:
+        return _gerar_html_interno(dados, caminho_saida)
+    except Exception:
+        _salvar_log_erro("gerar_html_dashboard", traceback.format_exc())
+        raise
+
+
+def _gerar_html_interno(dados: dict, caminho_saida: str) -> str:
     import plotly.graph_objects as go
     import plotly.io as pio
 
@@ -351,7 +406,7 @@ def gerar_html_dashboard(dados: dict, caminho_saida: str) -> str:
     df_exp = df_exp.fillna("").astype(str)
     # embed até 3000 linhas para manter HTML razoável
     n_embed = min(3000, len(df_exp))
-    lancamentos_js = json.dumps(df_exp.head(n_embed).values.tolist(), ensure_ascii=False)
+    lancamentos_js = json.dumps(df_exp.head(n_embed).values.tolist(), ensure_ascii=True)
     aviso_embed = (f"<p class='aviso'>Base completa: {total:,} lançamentos. "
                    f"Exibindo os primeiros {n_embed:,} nesta busca.</p>" if n_embed < total else "")
 

@@ -187,4 +187,3 @@ São dois problemas diferentes que podem ser unidos num painel único no futuro.
   - Visualização dos dashboards HTML dentro do app via tkinterweb
   - Seleção múltipla de colaboradores (Ctrl+clique), preview de etiqueta em tempo real
 - [x] `rodar.bat` — atalho para abrir o sistema
-- [ ] Empacotamento (.exe) com PyInstaller

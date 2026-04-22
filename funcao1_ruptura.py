@@ -16,10 +16,24 @@ PASTA_PADRAO = os.path.join("dados", "funcao1")
 
 # ── carregamento ──────────────────────────────────────────────────────────────
 
+def _norm_unicode(df):
+    """Remove/substitui caracteres fora do CP1252 para evitar erros de encoding."""
+    _SUB = [("→", "->"), ("←", "<-"), ("\u2192", "->"), ("\u2190", "<-"),
+            ("\u2013", "-"), ("\u2014", "-"), ("\u2022", "*"), ("\u00b7", ".")]
+    cols = df.columns.tolist()
+    for orig, sub in _SUB:
+        cols = [c.replace(orig, sub) for c in cols]
+    df.columns = cols
+    for col in df.select_dtypes(include="object").columns:
+        for orig, sub in _SUB:
+            df[col] = df[col].str.replace(orig, sub, regex=False)
+    return df
+
+
 def carregar_planilha(caminho: str) -> pd.DataFrame:
     df = pd.read_excel(caminho, dtype=str)
     df.columns = df.columns.str.strip()
-    return df
+    return _norm_unicode(df)
 
 
 def preparar_dados(df: pd.DataFrame) -> pd.DataFrame:
@@ -55,7 +69,7 @@ def _carregar_cache_class() -> dict:
 def _salvar_cache_class(cache: dict):
     os.makedirs(os.path.dirname(CACHE_CLASS_PATH), exist_ok=True)
     with open(CACHE_CLASS_PATH, "w", encoding="utf-8") as f:
-        json.dump(cache, f, ensure_ascii=False, indent=2)
+        json.dump(cache, f, ensure_ascii=True, indent=2)
 
 
 def classificar_classes_groq(classes: list) -> dict:
@@ -310,16 +324,16 @@ def _tab1_html(dados, go, pio) -> str:
     df_exp = df_exp.sort_values(["_o"] + (["Ranking"] if "Ranking" in df_exp.columns else [])).drop(columns=["_o"])
 
     n_emb    = min(5000, len(df_exp))
-    prods_js = json.dumps(df_exp.head(n_emb).values.tolist(), ensure_ascii=False)
-    cols_js  = json.dumps(list(df_exp.columns), ensure_ascii=False)
+    prods_js = json.dumps(df_exp.head(n_emb).values.tolist(), ensure_ascii=True)
+    cols_js  = json.dumps(list(df_exp.columns), ensure_ascii=True)
 
     setores_uniq = sorted([s for s in df["Setor"].dropna().unique() if s]) if "Setor" in df.columns else []
-    set_js = json.dumps(setores_uniq, ensure_ascii=False)
+    set_js = json.dumps(setores_uniq, ensure_ascii=True)
 
     forns_uniq = (sorted([str(f) for f in df["Fornecedor"].dropna().unique()
                           if str(f).strip() and str(f) != "nan"])
                   if "Fornecedor" in df.columns else [])
-    forn_js = json.dumps(forns_uniq, ensure_ascii=False)
+    forn_js = json.dumps(forns_uniq, ensure_ascii=True)
 
     aviso = (f"<p class='aviso'>Base: {total:,} produtos. Exibindo {n_emb:,}.</p>" if n_emb < total else "")
 
@@ -854,6 +868,11 @@ function showTab(n){{
   document.getElementById('tbtn1').className='tab-btn'+(n===1?' active':'');
   document.getElementById('tbtn2').className='tab-btn'+(n===2?' active':'');
   window.scrollTo({{top:0,behavior:'smooth'}});
+  setTimeout(function(){{
+    document.querySelectorAll('.plotly-graph-div').forEach(function(el){{
+      if(typeof Plotly!=='undefined'){{try{{Plotly.Plots.resize(el);}}catch(e){{}}}}
+    }});
+  }},120);
 }}
 </script>
 </body>

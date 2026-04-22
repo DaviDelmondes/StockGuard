@@ -44,20 +44,24 @@ def buscar_colaborador(colaboradores: list[dict], termo: str) -> list[dict]:
     return [c for c in colaboradores if termo in c["nome"]]
 
 
+_TINTA = colors.HexColor("#1A1A1A")
+
 def _desenhar_etiqueta(c, x: float, y: float, matricula: str, nome_etiqueta: str):
     """Desenha uma etiqueta no canvas na posicao (x, y) — canto inferior esquerdo."""
-    c.setStrokeColor(colors.black)
-    c.setLineWidth(0.4)
+    c.setStrokeColor(_TINTA)
+    c.setLineWidth(0.9)
     c.rect(x + 0.05 * cm, y + 0.05 * cm, LARGURA - 0.1 * cm, ALTURA - 0.1 * cm)
 
-    c.setFont("Helvetica", 8)
+    c.setFillColor(_TINTA)
+    c.setFont("Helvetica", 10)
     c.drawCentredString(x + LARGURA / 2, y + 0.72 * cm, matricula)
 
-    c.setLineWidth(0.3)
-    c.line(x + 0.15 * cm, y + 0.54 * cm, x + LARGURA - 0.15 * cm, y + 0.54 * cm)
+    c.setStrokeColor(_TINTA)
+    c.setLineWidth(0.8)
+    c.line(x + 0.15 * cm, y + 0.52 * cm, x + LARGURA - 0.15 * cm, y + 0.52 * cm)
 
-    c.setFont("Helvetica-Bold", 8)
-    c.drawCentredString(x + LARGURA / 2, y + 0.22 * cm, nome_etiqueta)
+    c.setFont("Helvetica-Bold", 10)
+    c.drawCentredString(x + LARGURA / 2, y + 0.20 * cm, nome_etiqueta)
 
 
 def gerar_etiqueta_pdf(matricula: str, nome_etiqueta: str, caminho_saida: str) -> str:
